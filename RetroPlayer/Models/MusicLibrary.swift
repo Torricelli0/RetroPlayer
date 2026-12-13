@@ -1,0 +1,162 @@
+//
+//  MusicLibrary.swift
+//  RetroPlayer
+//
+//  扫描 App 沙盒 Documents 中的本地音乐文件，
+//  用 AVAsset 读取元数据与封面。支持 mp3 / m4a / aac / wav / aiff 等。
+//
+
+import Foundation
+import AVFoundation
+import UIKit
+
+/// 文件扫描在后台线程完成，模型本身不隔离 actor。
+private let supportedAudioExtensions: Set<String> = [
+    "mp3", "m4a", "aac", "wav", "flac", "ogg", "aiff", "aif", "alac"
+]
+
+@MainActor
+final class MusicLibrary: ObservableObject {
+    @Published private(set) var songs: [Song] = []
+    @Published private(set) var isLoading = false
+
+    /// 扫描用户通过「文件」App 导入到本 App Documents 目录的音频。
+    func loadLocalSongs() async {
+        isLoading = true
+        defer { isLoading = false }
+
+        guard let documents = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first else {
+            songs = []
+            return
+        }
+
+        let scanned = await Task.detached(priority: .userInitiated) {
+            MusicLibrary.scan(directory: documents)
+        }.value
+
+        songs = scanned.sorted {
+            $0.displayTitle.localizedCaseInsensitiveCompare($1.displayTitle) == .orderedAscending
+        }
+    }
+
+    /// 外部直接注入 URL 列表。
+    func load(urls: [URL]) async {
+        isLoading = true
+        defer { isLoading = false }
+        let found = await Task.detached(priority: .userInitiated) {
+            urls.filter { supportedAudioExtensions.contains($0.pathExtension.lowercased()) }
+                .compactMap { MusicLibrary.extractSong(from: $0) }
+        }.value
+        songs = found.sorted {
+            $0.displayTitle.localizedCaseInsensitiveCompare($1.displayTitle) == .orderedAscending
+        }
+    }
+
+    /// 把用户从「文件」App 选中的歌曲复制进 App 的 Documents，然后重新扫描。
+    func importSongs(from urls: [URL]) async {
+        let fm = FileManager.default
+        guard let documents = fm.urls(for: .documentDirectory, in: .userDomainMask).first else { return }
+
+        for url in urls {
+            guard url.startAccessingSecurityScopedResource() else { continue }
+            defer { url.stopAccessingSecurityScopedResource() }
+            guard supportedAudioExtensions.contains(url.pathExtension.lowercased()) else { continue }
+
+            let destination = documents
+                .appendingPathComponent(url.deletingPathExtension().lastPathComponent)
+                .appendingPathExtension(url.pathExtension)
+            do {
+                if fm.fileExists(atPath: destination.path) { try fm.removeItem(at: destination) }
+                try fm.copyItem(at: url, to: destination)
+            } catch {
+                print("导入失败 \(url.lastPathComponent): \(error)")
+            }
+        }
+        await loadLocalSongs()
+    }
+
+    // MARK: - 扫描（后台线程）
+
+    private nonisolated static func scan(directory: URL) -> [Song] {
+        let fm = FileManager.default
+        var result: [Song] = []
+        guard let enumerator = fm.enumerator(
+            at: directory,
+            includingPropertiesForKeys: [.isRegularFileKey],
+            options: [.skipsHiddenFiles, .skipsPackageDescendants]
+        ) else { return result }
+
+        for case let url as URL in enumerator {
+            guard supportedAudioExtensions.contains(url.pathExtension.lowercased()) else { continue }
+            guard let values = try? url.resourceValues(forKeys: [.isRegularFileKey]),
+                  values.isRegularFile == true else { continue }
+            if let song = extractSong(from: url) { result.append(song) }
+        }
+        return result
+    }
+
+    private nonisolated static func extractSong(from url: URL) -> Song? {
+        let asset = AVURLAsset(url: url)
+
+        // 同步读取元数据：本地文件不会阻塞太久，放在 detached 后台任务中。
+        let sem = DispatchSemaphore(value: 0)
+        var title = ""
+        var artist = ""
+        var album = ""
+        var artwork: UIImage?
+
+        Task.detached {
+            var metadata: [AVMetadataItem] = []
+            do { metadata = try await asset.load(.commonMetadata) } catch { sem.signal(); return }
+            for item in metadata {
+                let key = item.commonKey?.rawValue ?? ""
+                let value: Any?
+                do { value = try await item.load(.value) } catch { continue }
+                switch key {
+                case "title":
+                    title = (value as? String) ?? ""
+                case "artist":
+                    artist = (value as? String) ?? ""
+                case "albumName":
+                    album = (value as? String) ?? ""
+                case "artwork":
+                    if let data = value as? Data {
+                        artwork = UIImage(data: data)
+                    } else if let data = value as? NSData {
+                        artwork = UIImage(data: data as Data)
+                    }
+                default:
+                    break
+                }
+            }
+            sem.signal()
+        }
+        sem.wait()
+
+        let duration: TimeInterval = {
+            let sem = DispatchSemaphore(value: 0)
+            var result: TimeInterval = 0
+            Task.detached {
+                do {
+                    let d = try await asset.load(.duration)
+                    result = d.seconds
+                } catch {
+                    result = 0
+                }
+                sem.signal()
+            }
+            sem.wait()
+            return result
+        }()
+
+        return Song(
+            id: url.path,
+            title: title,
+            artist: artist,
+            album: album,
+            duration: duration,
+            url: url,
+            artwork: artwork
+        )
+    }
+}
