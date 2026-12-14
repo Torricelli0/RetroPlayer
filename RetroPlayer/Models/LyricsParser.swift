@@ -59,6 +59,17 @@ enum LyricsParser {
         return lines.sorted { $0.time < $1.time }
     }
 
+    /// 把歌词行序列化回 LRC 文本，用于缓存到磁盘。
+    static func serialize(_ lines: [LyricLine]) -> String {
+        lines.map { line in
+            let total = Int(line.time)
+            let min = total / 60
+            let sec = total % 60
+            let centi = Int((line.time - Double(total)) * 100)
+            return String(format: "[%02d:%02d.%02d]%@", min, sec, centi, line.text)
+        }.joined(separator: "\n")
+    }
+
     /// 根据当前播放时间找到应该高亮的歌词行索引。
     static func index(at time: TimeInterval, in lines: [LyricLine]) -> Int? {
         guard !lines.isEmpty else { return nil }

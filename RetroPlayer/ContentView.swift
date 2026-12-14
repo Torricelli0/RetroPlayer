@@ -160,7 +160,7 @@ struct ContentView: View {
                         .frame(height: 250)
 
                 case .nowPlaying:
-                    NowPlayingView(song: currentSong, progress: player.progress)
+                    NowPlayingView(song: currentSong, library: library, progress: player.progress)
                         .frame(height: 250)
                 }
             }
@@ -274,6 +274,7 @@ struct ContentView: View {
 
 private struct NowPlayingView: View {
     let song: Song?
+    @ObservedObject var library: MusicLibrary
     @ObservedObject var progress: PlaybackProgress
 
     var body: some View {
@@ -305,8 +306,9 @@ private struct NowPlayingView: View {
                             .foregroundStyle(.black.opacity(0.62))
                     }
                     // 歌词区
-                    LyricsView(lines: song.lyrics, progress: progress)
+                    LyricsView(song: song, library: library, progress: progress)
                         .frame(height: 88)
+                    Spacer(minLength: 0)
                 }
             } else {
                 VStack(spacing: 10) {
@@ -319,24 +321,45 @@ private struct NowPlayingView: View {
 }
 
 private struct LyricsView: View {
-    let lines: [LyricLine]
+    let song: Song
+    @ObservedObject var library: MusicLibrary
     @ObservedObject var progress: PlaybackProgress
+
+    @State private var isDownloading = false
+    @State private var statusMessage: String?
+
+    private var lines: [LyricLine] { song.lyrics }
 
     private var currentIndex: Int? {
         LyricsParser.index(at: progress.currentTime, in: lines)
     }
 
     var body: some View {
-        Group {
+        ZStack {
             if lines.isEmpty {
-                VStack(spacing: 6) {
-                    Image(systemName: "text.bubble").font(.system(size: 22)).foregroundStyle(.gray.opacity(0.7))
-                    Text("暂无歌词").font(.system(size: 13, weight: .medium)).foregroundStyle(.black.opacity(0.6))
-                    Text("把 .lrc 歌词文件和歌曲放在同一目录即可显示")
-                        .font(.system(size: 9))
-                        .foregroundStyle(.black.opacity(0.45))
-                        .multilineTextAlignment(.center)
+                VStack(spacing: 5) {
+                    if isDownloading {
+                        ProgressView().scaleEffect(0.7)
+                        Text("正在联网匹配歌词…").font(.system(size: 11)).foregroundStyle(.black.opacity(0.6))
+                    } else {
+                        Image(systemName: "text.bubble").font(.system(size: 20)).foregroundStyle(.black.opacity(0.35))
+                        Text(statusMessage ?? "暂无歌词")
+                            .font(.system(size: 12, weight: .medium))
+                            .foregroundStyle(.black.opacity(0.6))
+                        Button {
+                            Task { await fetchLyrics() }
+                        } label: {
+                            HStack(spacing: 4) {
+                                Image(systemName: "arrow.down.circle")
+                                Text("自动匹配歌词")
+                            }
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(.blue)
+                        }
+                        .buttonStyle(.plain)
+                    }
                 }
+                .onAppear { statusMessage = nil }
             } else if let idx = currentIndex {
                 ScrollViewReader { proxy in
                     ScrollView {
@@ -363,6 +386,14 @@ private struct LyricsView: View {
                 }
             }
         }
+    }
+
+    private func fetchLyrics() async {
+        isDownloading = true
+        statusMessage = nil
+        let ok = await library.downloadLyrics(for: song)
+        isDownloading = false
+        if !ok { statusMessage = "没找到匹配歌词，可手动放 .lrc 文件" }
     }
 }
 

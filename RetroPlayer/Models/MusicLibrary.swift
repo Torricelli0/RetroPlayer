@@ -115,6 +115,51 @@ final class MusicLibrary: ObservableObject {
         return imported
     }
 
+    /// 为指定歌曲联网匹配歌词，成功则缓存为同名 .lrc 并更新内存中的歌词。
+    /// 返回是否成功找到并应用了同步歌词。
+    @discardableResult
+    func downloadLyrics(for song: Song) async -> Bool {
+        let results = (try? await LyricsDownloader.search(title: song.displayTitle,
+                                                          artist: song.displayArtist)) ?? []
+        // 优先取带同步歌词的结果
+        let best = results.first { $0.syncedLyrics != nil }
+            ?? results.first { $0.plainLyrics != nil }
+        guard let chosen = best else { return false }
+
+        var parsed: [LyricLine] = []
+        if let synced = chosen.syncedLyrics, !synced.isEmpty {
+            parsed = LyricsParser.parse(synced)
+        } else if let plain = chosen.plainLyrics, !plain.isEmpty {
+            // 纯文本歌词：按行均匀分配时间轴，让它也能滚动显示
+            let rawLines = plain.split(separator: "\n").map(String.init)
+                .map { $0.trimmingCharacters(in: .whitespaces) }
+                .filter { !$0.isEmpty }
+            let total = chosen.duration ?? song.duration
+            let step = total / Double(max(rawLines.count, 1))
+            parsed = rawLines.enumerated().map { i, text in
+                LyricLine(time: Double(i) * step, text: text)
+            }
+        }
+        guard !parsed.isEmpty else { return false }
+
+        // 缓存为同名 .lrc，下次扫描自动读取
+        if let documents = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first {
+            let lrcURL = documents
+                .appendingPathComponent(song.url.deletingPathExtension().lastPathComponent)
+                .appendingPathExtension("lrc")
+            let lrcText = LyricsParser.serialize(parsed)
+            try? lrcText.write(to: lrcURL, atomically: true, encoding: .utf8)
+        }
+
+        // 更新内存中的歌曲
+        if let index = songs.firstIndex(where: { $0.id == song.id }) {
+            var updated = songs[index]
+            updated.lyrics = parsed
+            songs[index] = updated
+        }
+        return true
+    }
+
     // MARK: - 扫描（后台线程）
 
     private nonisolated static func scan(directory: URL) -> [Song] {
