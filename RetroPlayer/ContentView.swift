@@ -291,9 +291,9 @@ private struct NowPlayingView: View {
                     } else {
                         Image(systemName: "music.note")
                             .font(.system(size: 44))
-                            .foregroundStyle(.gray)
+                            .foregroundStyle(.black.opacity(0.35))
                             .frame(width: 92, height: 92)
-                            .background(Color.gray.opacity(0.15), in: RoundedRectangle(cornerRadius: 7))
+                            .background(Color.gray.opacity(0.18), in: RoundedRectangle(cornerRadius: 7))
                     }
                     // 歌名/歌手（显式深色，避免在某些环境里继承到白色而看不清）
                     VStack(spacing: 1) {
@@ -310,8 +310,8 @@ private struct NowPlayingView: View {
                 }
             } else {
                 VStack(spacing: 10) {
-                    Image(systemName: "play.circle").font(.system(size: 50)).foregroundStyle(.gray)
-                    Text("没有正在播放的歌曲").font(.subheadline).foregroundStyle(.secondary)
+                    Image(systemName: "play.circle").font(.system(size: 50)).foregroundStyle(.black.opacity(0.3))
+                    Text("没有正在播放的歌曲").font(.subheadline).foregroundStyle(.black.opacity(0.6))
                 }
             }
         }
