@@ -207,7 +207,17 @@ final class MusicLibrary: ObservableObject {
 
         Task.detached {
             var metadata: [AVMetadataItem] = []
-            do { metadata = try await asset.load(.commonMetadata) } catch { sem.signal(); return }
+            do {
+                // commonMetadata 不含 MP3 的 USLT 歌词，需合并全部 metadata
+                let all = try await asset.load(.metadata)
+                let common = try await asset.load(.commonMetadata)
+                var seen: [String] = []
+                metadata = common
+                for item in all {
+                    let k = "\(item.commonKey?.rawValue ?? "")-\(item.identifier.map { String(describing: $0) } ?? "")"
+                    if !seen.contains(k) { metadata.append(item); seen.append(k) }
+                }
+            } catch { sem.signal(); return }
             for item in metadata {
                 let key = item.commonKey?.rawValue ?? ""
                 // 也识别歌词专用 identifier（©lyr）
