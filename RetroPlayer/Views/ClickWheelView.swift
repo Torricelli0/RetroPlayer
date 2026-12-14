@@ -4,8 +4,8 @@
 //
 //  iPod Classic Click Wheel：外圈沿圆周滑动滚动/调节进度，
 //  MENU=返回，中键=播放，下=上一首/下一首。
-//  性能要点：拖拽过程中的角度状态用普通变量（非 @State），
-//  避免手指每移动 1 像素就触发 SwiftUI 整页重建。
+//  性能要点：拖拽中间量放在普通引用对象里（非 @State），
+//  避免手指每移动就触发整个轮盘重绘；外观沿用最初的简洁同心圆。
 //
 
 import SwiftUI
@@ -20,8 +20,6 @@ struct ClickWheelView: View {
     var onScroll: ((Int) -> Void)?
 
     @State private var pressedButton: String?
-    // 拖拽中间量不用 @State：手势的 onChanged 每秒调用几十次，
-    // 若写成 @State 会让整个轮盘视图每帧重建，这是卡顿的主因。
     private var angleState = AngleState()
     private let feedback = UIImpactFeedbackGenerator(style: .light)
 
@@ -50,17 +48,16 @@ struct ClickWheelView: View {
                 // 外圈（可滑动）
                 Circle()
                     .fill(
-                        RadialGradient(
-                            colors: [Color(white: 0.98), Color(white: 0.88), Color(white: 0.8)],
-                            center: .center,
-                            startRadius: s * 0.2,
-                            endRadius: s * 0.5
+                        LinearGradient(
+                            colors: [Color(white: 0.93), Color(white: 0.82)],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
                         )
                     )
-                    .overlay(Circle().stroke(Color(white: 0.62), lineWidth: 1))
-                    .shadow(color: .black.opacity(0.16), radius: 8, y: 4)
+                    .overlay(Circle().stroke(Color(white: 0.65), lineWidth: 1))
+                    .shadow(color: .black.opacity(0.18), radius: 6, y: 3)
                     .gesture(
-                        DragGesture(minimumDistance: 1)
+                        DragGesture(minimumDistance: 2)
                             .onChanged { value in
                                 let center = CGPoint(x: s / 2, y: s / 2)
                                 let angle = atan2(value.location.y - center.y,
@@ -70,9 +67,9 @@ struct ClickWheelView: View {
                                     if delta > 180 { delta -= 360 }
                                     if delta < -180 { delta += 360 }
                                     angleState.accumulated += delta
-                                    let steps = Int(angleState.accumulated / 16)
+                                    let steps = Int(angleState.accumulated / 14)
                                     if steps != 0 {
-                                        angleState.accumulated -= Double(steps) * 16
+                                        angleState.accumulated -= Double(steps) * 14
                                         onScroll?(steps)
                                         feedback.impactOccurred()
                                     }
@@ -85,18 +82,12 @@ struct ClickWheelView: View {
                             }
                     )
 
-                // 内圈：略微凹陷的视觉效果
+                // 内圈凹陷
                 Circle()
                     .fill(Color(white: 0.97))
-                    .frame(width: s * 0.57, height: s * 0.57)
-                    .overlay(
-                        Circle().stroke(
-                            LinearGradient(colors: [.white, Color(white: 0.6)],
-                                           startPoint: .top, endPoint: .bottom),
-                            lineWidth: 1.5
-                        )
-                    )
-                    .shadow(color: .black.opacity(0.1), radius: 4, y: 2)
+                    .frame(width: s * 0.58, height: s * 0.58)
+                    .overlay(Circle().stroke(Color(white: 0.72), lineWidth: 1))
+                    .shadow(color: .black.opacity(0.12), radius: 3, y: 1)
 
                 // MENU
                 wheelButton(label: "MENU", systemImage: nil, s: s, y: -s * 0.29, key: "menu", action: onMenu)
@@ -108,13 +99,10 @@ struct ClickWheelView: View {
                 // 中央播放键
                 Button(action: onCenter) {
                     Circle()
-                        .fill(
-                            LinearGradient(colors: [.white, Color(white: 0.93)],
-                                           startPoint: .top, endPoint: .bottom)
-                        )
-                        .frame(width: s * 0.28, height: s * 0.28)
-                        .overlay(Circle().stroke(Color(white: 0.68), lineWidth: 1))
-                        .shadow(color: .black.opacity(0.18), radius: 4, y: 2)
+                        .fill(Color(white: 0.99))
+                        .frame(width: s * 0.29, height: s * 0.29)
+                        .overlay(Circle().stroke(Color(white: 0.7), lineWidth: 1))
+                        .shadow(color: .black.opacity(0.15), radius: 3, y: 2)
                         .scaleEffect(pressedButton == "center" ? 0.96 : 1)
                 }
                 .buttonStyle(.plain)
@@ -140,16 +128,16 @@ struct ClickWheelView: View {
             ZStack {
                 if let label {
                     Text(label)
-                        .font(.system(size: max(9, 15), weight: .semibold))
-                        .foregroundStyle(.black.opacity(0.72))
+                        .font(.system(size: max(9, s * 0.037), weight: .semibold))
+                        .foregroundStyle(.black.opacity(0.75))
                 }
                 if let systemImage {
                     Image(systemName: systemImage)
-                        .font(.system(size: 15))
-                        .foregroundStyle(.black.opacity(0.68))
+                        .font(.system(size: max(11, s * 0.05)))
+                        .foregroundStyle(.black.opacity(0.7))
                 }
             }
-            .frame(width: 46, height: 30)
+            .frame(width: s * 0.16, height: s * 0.12)
             .contentShape(Rectangle())
             .scaleEffect(pressedButton == key ? 0.94 : 1)
         }
