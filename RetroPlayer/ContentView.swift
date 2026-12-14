@@ -231,7 +231,7 @@ struct ContentView: View {
     private var nowPlayingBar: some View {
         VStack(spacing: 6) {
             HStack {
-                Text(player.currentSong?.displayTitle ?? "没有歌曲")
+                Text(player.currentSong?.displayTitle ?? "未在播放 · 点封面或播放键开始")
                     .font(.system(size: 14, weight: .semibold))
                     .lineLimit(1)
                 Spacer()
