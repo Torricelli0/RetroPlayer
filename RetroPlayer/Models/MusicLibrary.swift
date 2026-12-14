@@ -116,15 +116,23 @@ final class MusicLibrary: ObservableObject {
     }
 
     /// 为指定歌曲联网匹配歌词，成功则缓存为同名 .lrc 并更新内存中的歌词。
-    /// 返回是否成功找到并应用了同步歌词。
+    /// 返回 nil 表示成功，否则返回失败原因。
     @discardableResult
-    func downloadLyrics(for song: Song) async -> Bool {
-        let results = (try? await LyricsDownloader.search(title: song.displayTitle,
-                                                          artist: song.displayArtist)) ?? []
+    func downloadLyrics(for song: Song) async -> String? {
+        let results: [LyricsSearchResult]
+        do {
+            results = try await LyricsDownloader.search(title: song.displayTitle,
+                                                        artist: song.displayArtist)
+        } catch let error as LocalizedError {
+            return error.errorDescription ?? "匹配失败"
+        } catch {
+            return "匹配失败"
+        }
+
         // 优先取带同步歌词的结果
         let best = results.first { $0.syncedLyrics != nil }
             ?? results.first { $0.plainLyrics != nil }
-        guard let chosen = best else { return false }
+        guard let chosen = best else { return "网上没找到这首歌的歌词" }
 
         var parsed: [LyricLine] = []
         if let synced = chosen.syncedLyrics, !synced.isEmpty {
@@ -140,7 +148,7 @@ final class MusicLibrary: ObservableObject {
                 LyricLine(time: Double(i) * step, text: text)
             }
         }
-        guard !parsed.isEmpty else { return false }
+        guard !parsed.isEmpty else { return "歌词内容为空" }
 
         // 缓存为同名 .lrc，下次扫描自动读取
         if let documents = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first {
@@ -157,7 +165,7 @@ final class MusicLibrary: ObservableObject {
             updated.lyrics = parsed
             songs[index] = updated
         }
-        return true
+        return nil
     }
 
     // MARK: - 扫描（后台线程）

@@ -2,7 +2,7 @@
 //  LyricsDownloader.swift
 //  RetroPlayer
 //
-//  从 LRCLIB 公开歌词库（免费、无需 API Key）按歌名/歌手匹配同步歌词。
+//  从 LRCLIB 公开歌词库（免费、无需 API Key）按歌名/歌手匹配歌词。
 //  返回带时间轴的 LRC 文本，直接交给 LyricsParser 解析。
 //
 
@@ -20,34 +20,63 @@ struct LyricsSearchResult: Decodable {
 
 enum LyricsDownloadError: LocalizedError {
     case noResult
-    case badResponse
+    case offline
+    case badResponse(String)
 
     var errorDescription: String? {
         switch self {
-        case .noResult: return "没有找到匹配的歌词"
-        case .badResponse: return "歌词服务返回异常"
+        case .noResult: return "网上没找到匹配歌词"
+        case .offline: return "网络不可用，请检查联网"
+        case .badResponse(let detail): return "歌词服务异常：\(detail)"
         }
     }
 }
 
 enum LyricsDownloader {
-    /// 按歌名和歌手搜索，返回候选列表（含同步歌词 syncedLyrics）。
+    private static let ua = "RetroPlayer/1.0 (https://example.com/retroplayer)"
+
+    /// 按歌名和歌手搜索。先精确匹配（歌名+歌手），失败则只用歌名再搜一次。
     static func search(title: String, artist: String) async throws -> [LyricsSearchResult] {
+        let cleanedArtist = ["未知艺术家", "", "Unknown Artist", "unknown"].contains(artist) ? "" : artist
+        let results = try await request(track: title, artist: cleanedArtist)
+        if !results.isEmpty { return results }
+        // 兜底：只用歌名搜
+        if !cleanedArtist.isEmpty {
+            return try await request(track: title, artist: "")
+        }
+        return []
+    }
+
+    private static func request(track: String, artist: String) async throws -> [LyricsSearchResult] {
         var components = URLComponents(string: "https://lrclib.net/api/search")
-        components?.queryItems = [
-            URLQueryItem(name: "track_name", value: title),
-            URLQueryItem(name: "artist_name", value: artist)
-        ]
+        var items = [URLQueryItem(name: "track_name", value: track)]
+        if !artist.isEmpty {
+            items.append(URLQueryItem(name: "artist_name", value: artist))
+        }
+        components?.queryItems = items
         guard let url = components?.url else { throw LyricsDownloadError.noResult }
 
-        // LRCLIB 要求自定义 User-Agent（含联系方式格式），否则可能返回 403
         var request = URLRequest(url: url)
-        request.setValue("RetroPlayer/1.0 (https://example.com/retroplayer)", forHTTPHeaderField: "User-Agent")
-        request.timeoutInterval = 12
-        let (data, response) = try await URLSession.shared.data(for: request)
-        guard let http = response as? HTTPURLResponse, http.statusCode == 200 else {
-            throw LyricsDownloadError.badResponse
+        request.setValue(ua, forHTTPHeaderField: "User-Agent")
+        request.timeoutInterval = 15
+
+        let data: Data
+        let response: URLResponse
+        do {
+            (data, response) = try await URLSession.shared.data(for: request)
+        } catch {
+            throw LyricsDownloadError.offline
         }
-        return try JSONDecoder().decode([LyricsSearchResult].self, from: data)
+        guard let http = response as? HTTPURLResponse else {
+            throw LyricsDownloadError.badResponse("无响应")
+        }
+        guard http.statusCode == 200 else {
+            throw LyricsDownloadError.badResponse("HTTP \(http.statusCode)")
+        }
+        do {
+            return try JSONDecoder().decode([LyricsSearchResult].self, from: data)
+        } catch {
+            throw LyricsDownloadError.badResponse("数据解析失败")
+        }
     }
 }

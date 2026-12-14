@@ -196,18 +196,34 @@ struct ContentView: View {
                                 player.play(song: song)
                             } label: {
                                 HStack {
-                                    Image(uiImage: song.artwork ?? UIImage())
-                                        .resizable()
-                                        .scaledToFill()
-                                        .frame(width: 38, height: 38)
-                                        .clipShape(RoundedRectangle(cornerRadius: 4))
-                                        .background(Color.gray.opacity(0.2))
+                                    Group {
+                                        if let art = song.artwork {
+                                            Image(uiImage: art)
+                                                .resizable()
+                                                .scaledToFill()
+                                        } else {
+                                            Image(systemName: "music.note")
+                                                .font(.system(size: 16))
+                                                .foregroundStyle(.white)
+                                                .background(Color(white: 0.55))
+                                        }
+                                    }
+                                    .frame(width: 38, height: 38)
+                                    .clipShape(RoundedRectangle(cornerRadius: 4))
                                     VStack(alignment: .leading, spacing: 2) {
-                                        Text(song.displayTitle).font(.system(size: 14, weight: .medium)).lineLimit(1)
-                                        Text(song.displayArtist).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1)
+                                        Text(song.displayTitle)
+                                            .font(.system(size: 14, weight: .semibold))
+                                            .foregroundStyle(i == selection ? .white : .black.opacity(0.9))
+                                            .lineLimit(1)
+                                        Text(song.displayArtist)
+                                            .font(.system(size: 11))
+                                            .foregroundStyle(i == selection ? .white.opacity(0.85) : .black.opacity(0.55))
+                                            .lineLimit(1)
                                     }
                                     Spacer()
-                                    Text(song.durationText).font(.system(size: 11)).foregroundStyle(.secondary)
+                                    Text(song.durationText)
+                                        .font(.system(size: 11, weight: .medium))
+                                        .foregroundStyle(i == selection ? .white.opacity(0.85) : .black.opacity(0.5))
                                 }
                                 .padding(.vertical, 6)
                                 .padding(.horizontal, 4)
@@ -280,36 +296,45 @@ private struct NowPlayingView: View {
     var body: some View {
         Group {
             if let song {
-                VStack(spacing: 8) {
-                    // 封面
-                    if let art = song.artwork {
-                        Image(uiImage: art)
-                            .resizable()
-                            .scaledToFit()
-                            .frame(width: 92, height: 92)
-                            .clipShape(RoundedRectangle(cornerRadius: 7))
-                            .shadow(radius: 5)
-                    } else {
-                        Image(systemName: "music.note")
-                            .font(.system(size: 44))
-                            .foregroundStyle(.black.opacity(0.35))
-                            .frame(width: 92, height: 92)
-                            .background(Color.gray.opacity(0.18), in: RoundedRectangle(cornerRadius: 7))
+                HStack(spacing: 14) {
+                    // 大封面（图二那种单首大图观感）
+                    VStack {
+                        if let art = song.artwork {
+                            Image(uiImage: art)
+                                .resizable()
+                                .scaledToFill()
+                        } else {
+                            ZStack {
+                                LinearGradient(colors: [Color(white: 0.6), Color(white: 0.42)],
+                                               startPoint: .topLeading, endPoint: .bottomTrailing)
+                                Image(systemName: "music.note")
+                                    .font(.system(size: 40))
+                                    .foregroundStyle(.white.opacity(0.85))
+                            }
+                        }
                     }
-                    // 歌名/歌手（显式深色，避免在某些环境里继承到白色而看不清）
-                    VStack(spacing: 1) {
-                        Text(song.displayTitle)
-                            .font(.system(size: 16, weight: .semibold))
-                            .foregroundStyle(.black)
-                        Text(song.displayArtist)
-                            .font(.system(size: 11))
-                            .foregroundStyle(.black.opacity(0.62))
+                    .frame(width: 150, height: 150)
+                    .clipShape(RoundedRectangle(cornerRadius: 10))
+                    .shadow(color: .black.opacity(0.3), radius: 8, y: 4)
+
+                    // 右侧：歌名 + 歌词
+                    VStack(spacing: 6) {
+                        VStack(spacing: 2) {
+                            Text(song.displayTitle)
+                                .font(.system(size: 15, weight: .bold))
+                                .foregroundStyle(.black)
+                                .lineLimit(1)
+                            Text(song.displayArtist)
+                                .font(.system(size: 11))
+                                .foregroundStyle(.black.opacity(0.6))
+                                .lineLimit(1)
+                        }
+                        LyricsView(song: song, library: library, progress: progress)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
                     }
-                    // 歌词区
-                    LyricsView(song: song, library: library, progress: progress)
-                        .frame(height: 88)
-                    Spacer(minLength: 0)
+                    .frame(maxWidth: .infinity)
                 }
+                .padding(.horizontal, 4)
             } else {
                 VStack(spacing: 10) {
                     Image(systemName: "play.circle").font(.system(size: 50)).foregroundStyle(.black.opacity(0.3))
@@ -391,9 +416,11 @@ private struct LyricsView: View {
     private func fetchLyrics() async {
         isDownloading = true
         statusMessage = nil
-        let ok = await library.downloadLyrics(for: song)
+        let error = await library.downloadLyrics(for: song)
         isDownloading = false
-        if !ok { statusMessage = "没找到匹配歌词，可手动放 .lrc 文件" }
+        if let error {
+            statusMessage = error
+        }
     }
 }
 
