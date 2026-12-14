@@ -17,11 +17,12 @@ final class AudioPlayer: ObservableObject {
 
     @Published private(set) var currentSong: Song?
     @Published private(set) var isPlaying = false
-    @Published private(set) var currentTime: TimeInterval = 0
-    @Published private(set) var duration: TimeInterval = 0
     @Published var volume: Float = 1.0 {
         didSet { player?.volume = volume }
     }
+
+    /// 高频进度单独放在这个对象里，再由小视图订阅，避免整页重绘。
+    let progress = PlaybackProgress()
 
     /// 歌曲播放结束后的回调（由外部设置，用于自动下一首）
     var onFinished: (() -> Void)?
@@ -36,7 +37,7 @@ final class AudioPlayer: ObservableObject {
         }
         stop()
         currentSong = song
-        duration = song.duration
+        progress.duration = song.duration
 
         let item = AVPlayerItem(url: song.url)
         let newPlayer = AVPlayer(playerItem: item)
@@ -59,9 +60,14 @@ final class AudioPlayer: ObservableObject {
         let interval = CMTime(value: 1, timescale: 5)
         timeObserver = newPlayer.addPeriodicTimeObserver(forInterval: interval, queue: .main) { [weak self] time in
             Task { @MainActor in
-                self?.currentTime = time.seconds
-                if let d = newPlayer.currentItem?.duration.seconds, d.isFinite, d > 0 {
-                    self?.duration = d
+                guard let self else { return }
+                // 只有时间确实变化了半秒以上才通知，进一步减少刷新次数
+                if abs(self.progress.currentTime - time.seconds) >= 0.45 {
+                    self.progress.currentTime = time.seconds
+                }
+                if let d = newPlayer.currentItem?.duration.seconds, d.isFinite, d > 0,
+                   abs(self.progress.duration - d) > 0.1 {
+                    self.progress.duration = d
                 }
             }
         }
@@ -98,20 +104,16 @@ final class AudioPlayer: ObservableObject {
         player?.pause()
         player = nil
         currentSong = nil
-        currentTime = 0
-        duration = 0
+        progress.currentTime = 0
+        progress.duration = 0
         isPlaying = false
     }
 
     func seek(to seconds: TimeInterval) {
         guard let player else { return }
-        let time = CMTime(seconds: max(0, min(seconds, duration)), preferredTimescale: 600)
+        let clamped = max(0, min(seconds, progress.duration))
+        let time = CMTime(seconds: clamped, preferredTimescale: 600)
         player.seek(to: time)
-        currentTime = time.seconds
-    }
-
-    var progress: Double {
-        guard duration > 0 else { return 0 }
-        return currentTime / duration
+        progress.currentTime = clamped
     }
 }

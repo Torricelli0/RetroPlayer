@@ -41,9 +41,12 @@ struct ContentView: View {
                 Spacer(minLength: 4)
 
                 ClickWheelView(
-                    onMenu: { withAnimation { page = .coverFlow } },
+                    onMenu: handleMenu,
                     onCenter: {
-                        if let song = currentSong { player.play(song: song) }
+                        if let song = currentSong {
+                            player.play(song: song)
+                            withAnimation { page = .nowPlaying }
+                        }
                     },
                     onPrevious: { step(-1) },
                     onNext: { step(1) },
@@ -140,8 +143,8 @@ struct ContentView: View {
             }
             .frame(maxWidth: .infinity, minHeight: 250, maxHeight: 250)
 
-            // 底部信息 + 进度
-            nowPlayingBar
+            // 底部信息 + 进度（进度是独立视图，只有它随播放刷新）
+            NowPlayingBar(player: player)
         }
         .padding(12)
         .background(
@@ -228,41 +231,25 @@ struct ContentView: View {
         }
     }
 
-    private var nowPlayingBar: some View {
-        VStack(spacing: 6) {
-            HStack {
-                Text(player.currentSong?.displayTitle ?? "未在播放 · 点封面或播放键开始")
-                    .font(.system(size: 14, weight: .semibold))
-                    .lineLimit(1)
-                Spacer()
-                HStack(spacing: 12) {
-                    Image(systemName: player.isPlaying ? "pause.fill" : "play.fill")
-                        .font(.system(size: 13))
-                    Text(player.currentSong?.durationText ?? "0:00")
-                        .font(.system(size: 11))
-                        .foregroundStyle(.secondary)
-                }
-            }
-            // 进度条（点击拖动）
-            GeometryReader { geo in
-                ZStack(alignment: .leading) {
-                    Capsule().fill(Color.black.opacity(0.12)).frame(height: 5)
-                    Capsule().fill(Color.blue).frame(width: max(0, geo.size.width * player.progress), height: 5)
-                }
-                .contentShape(Rectangle())
-                .onTapGesture { location in
-                    guard player.duration > 0 else { return }
-                    player.seek(to: Double(location.x / geo.size.width) * player.duration)
-                }
-            }
-            .frame(height: 5)
-        }
-    }
-
     // MARK: - 交互
 
     private var currentSong: Song? {
         library.songs[safe: selection]
+    }
+
+    /// MENU 键：模仿 iPod 的返回逻辑——从子页面返回 Cover Flow，
+    /// 在 Cover Flow 时则进入歌曲列表，形成三级循环导航。
+    private func handleMenu() {
+        withAnimation {
+            switch page {
+            case .nowPlaying:
+                page = .coverFlow
+            case .songs:
+                page = .coverFlow
+            case .coverFlow:
+                page = .songs
+            }
+        }
     }
 
     private func step(_ delta: Int) {
@@ -274,18 +261,64 @@ struct ContentView: View {
         }
     }
 
-    /// Click Wheel 外圈滑动：主界面切歌；正在播放时调音量。
+    /// Click Wheel 外圈滑动：正在播放页调音量；其余页面移动选中封面。
+    /// 返回值用于让 ClickWheelView 显示不同反馈。
     private func scroll(_ steps: Int) {
         guard !library.songs.isEmpty else { return }
         if page == .nowPlaying {
             let newVolume = max(0, min(1, player.volume + Float(steps) * 0.05))
             player.volume = newVolume
+            toast = "音量 \(Int(player.volume * 100))%"
         } else {
-            let next = max(0, min(library.songs.count - 1, selection - steps))
+            // 外圈顺时针向下滚动：selection 递增
+            let next = max(0, min(library.songs.count - 1, selection + steps))
             if next != selection {
                 selection = next
                 toast = library.songs[safe: next]?.displayTitle
             }
+        }
+    }
+}
+
+// MARK: - 进度条（独立订阅 progress，避免整页重绘）
+
+private struct NowPlayingBar: View {
+    @ObservedObject var player: AudioPlayer
+    @ObservedObject var progress: PlaybackProgress
+
+    init(player: AudioPlayer) {
+        self.player = player
+        self.progress = player.progress
+    }
+
+    var body: some View {
+        VStack(spacing: 6) {
+            HStack {
+                Text(player.currentSong?.displayTitle ?? "未在播放 · 点封面或播放键开始")
+                    .font(.system(size: 14, weight: .semibold))
+                    .lineLimit(1)
+                Spacer()
+                HStack(spacing: 12) {
+                    Image(systemName: player.isPlaying ? "pause.fill" : "play.fill")
+                        .font(.system(size: 13))
+                    Text(progress.currentText == "0:00" ? progress.durationText : progress.currentText)
+                        .font(.system(size: 11))
+                        .foregroundStyle(.secondary)
+                        .monospacedDigit()
+                }
+            }
+            GeometryReader { geo in
+                ZStack(alignment: .leading) {
+                    Capsule().fill(Color.black.opacity(0.12)).frame(height: 5)
+                    Capsule().fill(Color.blue).frame(width: max(0, geo.size.width * progress.fraction), height: 5)
+                }
+                .contentShape(Rectangle())
+                .onTapGesture { location in
+                    guard progress.duration > 0 else { return }
+                    player.seek(to: Double(location.x / geo.size.width) * progress.duration)
+                }
+            }
+            .frame(height: 5)
         }
     }
 }
