@@ -15,6 +15,8 @@ struct ContentView: View {
     @State private var selection = 0
     @State private var page: Page = .coverFlow
     @State private var showingImporter = false
+    @State private var showingMediaPicker = false
+    @State private var showingImportMenu = false
     @State private var toast: String?
 
     enum Page: String {
@@ -65,11 +67,28 @@ struct ContentView: View {
                 if let song = library.songs[safe: next] { player.play(song: song) }
             }
         }
+        .confirmationDialog("导入音乐", isPresented: $showingImportMenu) {
+            Button("从「音乐」App 资料库选择") { showingMediaPicker = true }
+            Button("从「文件」App 选择") { showingImporter = true }
+            Button("取消", role: .cancel) {}
+        } message: {
+            Text("从音乐库导入需要先授权访问，歌曲会被复制到本 App 中以便播放。")
+        }
         .sheet(isPresented: $showingImporter) {
             MusicImporter { urls in
                 Task {
-                    await library.importSongs(from: urls)
+                    let count = await library.importSongs(from: urls)
                     selection = 0
+                    toast = count > 0 ? "已导入 \(count) 首歌曲" : "没有可导入的音频文件"
+                }
+            }
+        }
+        .sheet(isPresented: $showingMediaPicker) {
+            MediaLibraryPicker { urls in
+                Task {
+                    let count = await library.importFromMediaLibrary(urls: urls)
+                    selection = 0
+                    toast = count > 0 ? "已从音乐库导入 \(count) 首" : "导入失败，请检查权限"
                 }
             }
         }
@@ -100,11 +119,15 @@ struct ContentView: View {
             // 顶栏
             HStack {
                 Button {
-                    showingImporter = true
+                    showingImportMenu = true
                 } label: {
-                    Image(systemName: "plus")
-                        .font(.system(size: 15, weight: .bold))
-                        .foregroundStyle(.black.opacity(0.7))
+                    HStack(spacing: 3) {
+                        Image(systemName: "plus.circle.fill")
+                            .font(.system(size: 13, weight: .semibold))
+                        Text("导入音乐")
+                            .font(.system(size: 12, weight: .semibold))
+                    }
+                    .foregroundStyle(Color.blue)
                 }
                 Spacer()
                 Text(page.rawValue)

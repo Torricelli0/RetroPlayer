@@ -53,13 +53,16 @@ final class MusicLibrary: ObservableObject {
     }
 
     /// 把用户从「文件」App 选中的歌曲复制进 App 的 Documents，然后重新扫描。
-    func importSongs(from urls: [URL]) async {
+    /// 返回成功导入的歌曲数量，用于给用户明确反馈。
+    @discardableResult
+    func importSongs(from urls: [URL]) async -> Int {
         let fm = FileManager.default
-        guard let documents = fm.urls(for: .documentDirectory, in: .userDomainMask).first else { return }
+        guard let documents = fm.urls(for: .documentDirectory, in: .userDomainMask).first else { return 0 }
 
+        var imported = 0
         for url in urls {
-            guard url.startAccessingSecurityScopedResource() else { continue }
-            defer { url.stopAccessingSecurityScopedResource() }
+            let secured = url.startAccessingSecurityScopedResource()
+            defer { if secured { url.stopAccessingSecurityScopedResource() } }
             guard supportedAudioExtensions.contains(url.pathExtension.lowercased()) else { continue }
 
             let destination = documents
@@ -68,11 +71,48 @@ final class MusicLibrary: ObservableObject {
             do {
                 if fm.fileExists(atPath: destination.path) { try fm.removeItem(at: destination) }
                 try fm.copyItem(at: url, to: destination)
+                imported += 1
             } catch {
                 print("导入失败 \(url.lastPathComponent): \(error)")
             }
         }
         await loadLocalSongs()
+        return imported
+    }
+
+    /// 从系统音乐库导出的 URL（属于 Music App 沙盒）转存到本 App Documents。
+    /// 只有转存后才能用 AVPlayer 播放。返回成功数量。
+    @discardableResult
+    func importFromMediaLibrary(urls: [URL]) async -> Int {
+        let fm = FileManager.default
+        guard let documents = fm.urls(for: .documentDirectory, in: .userDomainMask).first else { return 0 }
+
+        var imported = 0
+        for sourceURL in urls {
+            let asset = AVURLAsset(url: sourceURL)
+            let exportName = sourceURL.deletingPathExtension().lastPathComponent + ".m4a"
+            let destination = documents.appendingPathComponent(exportName)
+
+            guard let exporter = AVAssetExportSession(asset: asset, presetName: AVAssetExportPresetAppleM4A) else {
+                print("无法创建导出会话: \(sourceURL.lastPathComponent)")
+                continue
+            }
+            exporter.outputURL = destination
+            exporter.outputFileType = .m4a
+            if fm.fileExists(atPath: destination.path) { try? fm.removeItem(at: destination) }
+
+            await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+                exporter.exportAsynchronously {
+                    continuation.resume()
+                }
+            }
+            if exporter.status == .completed { imported += 1 }
+            else if let error = exporter.error {
+                print("导出失败 \(sourceURL.lastPathComponent): \(error)")
+            }
+        }
+        await loadLocalSongs()
+        return imported
     }
 
     // MARK: - 扫描（后台线程）
