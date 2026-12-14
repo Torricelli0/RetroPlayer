@@ -60,11 +60,24 @@ struct ContentView: View {
         }
         .task {
             await library.loadLocalSongs()
-            player.onFinished = { [weak player] in
-                guard let player else { return }
+            player.onFinished = { [weak player, weak library] in
+                guard let player, let library else { return }
                 let next = (selection + 1) % max(library.songs.count, 1)
                 selection = next
                 if let song = library.songs[safe: next] { player.play(song: song) }
+            }
+            // 控制中心/灵动岛的切歌按钮
+            player.onNext = { [weak player, weak library] in
+                guard let player, let library, !library.songs.isEmpty else { return }
+                let next = (selection + 1) % library.songs.count
+                selection = next
+                player.play(song: library.songs[next])
+            }
+            player.onPrevious = { [weak player, weak library] in
+                guard let player, let library, !library.songs.isEmpty else { return }
+                let next = (selection - 1 + library.songs.count) % library.songs.count
+                selection = next
+                player.play(song: library.songs[next])
             }
         }
         .confirmationDialog("导入音乐", isPresented: $showingImportMenu) {
