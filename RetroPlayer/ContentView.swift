@@ -295,10 +295,14 @@ private struct NowPlayingView: View {
                             .frame(width: 92, height: 92)
                             .background(Color.gray.opacity(0.15), in: RoundedRectangle(cornerRadius: 7))
                     }
-                    // 歌名/歌手
+                    // 歌名/歌手（显式深色，避免在某些环境里继承到白色而看不清）
                     VStack(spacing: 1) {
-                        Text(song.displayTitle).font(.system(size: 15, weight: .semibold))
-                        Text(song.displayArtist).font(.system(size: 11)).foregroundStyle(.secondary)
+                        Text(song.displayTitle)
+                            .font(.system(size: 16, weight: .semibold))
+                            .foregroundStyle(.black)
+                        Text(song.displayArtist)
+                            .font(.system(size: 11))
+                            .foregroundStyle(.black.opacity(0.62))
                     }
                     // 歌词区
                     LyricsView(lines: song.lyrics, progress: progress)
@@ -326,9 +330,12 @@ private struct LyricsView: View {
         Group {
             if lines.isEmpty {
                 VStack(spacing: 6) {
-                    Image(systemName: "text.bubble").font(.system(size: 22)).foregroundStyle(.gray.opacity(0.6))
-                    Text("暂无歌词").font(.caption).foregroundStyle(.secondary)
-                    Text("把 .lrc 歌词文件和歌曲放在同一目录即可显示").font(.system(size: 9)).foregroundStyle(.secondary.opacity(0.7))
+                    Image(systemName: "text.bubble").font(.system(size: 22)).foregroundStyle(.gray.opacity(0.7))
+                    Text("暂无歌词").font(.system(size: 13, weight: .medium)).foregroundStyle(.black.opacity(0.6))
+                    Text("把 .lrc 歌词文件和歌曲放在同一目录即可显示")
+                        .font(.system(size: 9))
+                        .foregroundStyle(.black.opacity(0.45))
+                        .multilineTextAlignment(.center)
                 }
             } else if let idx = currentIndex {
                 ScrollViewReader { proxy in
@@ -336,8 +343,8 @@ private struct LyricsView: View {
                         LazyVStack(spacing: 10) {
                             ForEach(Array(lines.enumerated()), id: \.element.id) { i, line in
                                 Text(line.text)
-                                    .font(.system(size: i == idx ? 15 : 12, weight: i == idx ? .semibold : .regular))
-                                    .foregroundStyle(i == idx ? .blue : .secondary.opacity(i < idx ? 0.5 : 0.85))
+                                    .font(.system(size: i == idx ? 15 : 12, weight: i == idx ? .bold : .medium))
+                                    .foregroundStyle(i == idx ? .blue : .black.opacity(i < idx ? 0.45 : 0.75))
                                     .frame(maxWidth: .infinity, alignment: .center)
                                     .id(i)
                             }
@@ -375,14 +382,16 @@ private struct NowPlayingBar: View {
             HStack {
                 Text(player.currentSong?.displayTitle ?? "未在播放 · 点封面或播放键开始")
                     .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(.black.opacity(0.85))
                     .lineLimit(1)
                 Spacer()
                 HStack(spacing: 12) {
                     Image(systemName: player.isPlaying ? "pause.fill" : "play.fill")
                         .font(.system(size: 13))
+                        .foregroundStyle(.black.opacity(0.75))
                     Text(progress.currentText == "0:00" ? progress.durationText : progress.currentText)
-                        .font(.system(size: 11))
-                        .foregroundStyle(.secondary)
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(.black.opacity(0.7))
                         .monospacedDigit()
                 }
             }
