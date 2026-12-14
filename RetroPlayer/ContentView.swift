@@ -160,7 +160,7 @@ struct ContentView: View {
                         .frame(height: 250)
 
                 case .nowPlaying:
-                    nowPlayingView
+                    NowPlayingView(song: currentSong, progress: player.progress)
                         .frame(height: 250)
                 }
             }
@@ -221,39 +221,6 @@ struct ContentView: View {
         }
     }
 
-    private var nowPlayingView: some View {
-        Group {
-            if let song = currentSong {
-                VStack(spacing: 12) {
-                    if let art = song.artwork {
-                        Image(uiImage: art)
-                            .resizable()
-                            .scaledToFit()
-                            .frame(width: 150, height: 150)
-                            .clipShape(RoundedRectangle(cornerRadius: 8))
-                            .shadow(radius: 6)
-                    } else {
-                        Image(systemName: "music.note")
-                            .font(.system(size: 80))
-                            .foregroundStyle(.gray)
-                            .frame(width: 150, height: 150)
-                            .background(Color.gray.opacity(0.15), in: RoundedRectangle(cornerRadius: 8))
-                    }
-                    VStack(spacing: 2) {
-                        Text(song.displayTitle).font(.system(size: 17, weight: .semibold))
-                        Text(song.displayArtist).font(.system(size: 13)).foregroundStyle(.secondary)
-                        Text(song.displayAlbum).font(.system(size: 11)).foregroundStyle(.secondary)
-                    }
-                }
-            } else {
-                VStack(spacing: 10) {
-                    Image(systemName: "play.circle").font(.system(size: 50)).foregroundStyle(.gray)
-                    Text("没有正在播放的歌曲").font(.subheadline).foregroundStyle(.secondary)
-                }
-            }
-        }
-    }
-
     // MARK: - 交互
 
     private var currentSong: Song? {
@@ -298,6 +265,95 @@ struct ContentView: View {
             if next != selection {
                 selection = next
                 toast = library.songs[safe: next]?.displayTitle
+            }
+        }
+    }
+}
+
+// MARK: - 正在播放页（含歌词，独立订阅 progress）
+
+private struct NowPlayingView: View {
+    let song: Song?
+    @ObservedObject var progress: PlaybackProgress
+
+    var body: some View {
+        Group {
+            if let song {
+                VStack(spacing: 8) {
+                    // 封面
+                    if let art = song.artwork {
+                        Image(uiImage: art)
+                            .resizable()
+                            .scaledToFit()
+                            .frame(width: 92, height: 92)
+                            .clipShape(RoundedRectangle(cornerRadius: 7))
+                            .shadow(radius: 5)
+                    } else {
+                        Image(systemName: "music.note")
+                            .font(.system(size: 44))
+                            .foregroundStyle(.gray)
+                            .frame(width: 92, height: 92)
+                            .background(Color.gray.opacity(0.15), in: RoundedRectangle(cornerRadius: 7))
+                    }
+                    // 歌名/歌手
+                    VStack(spacing: 1) {
+                        Text(song.displayTitle).font(.system(size: 15, weight: .semibold))
+                        Text(song.displayArtist).font(.system(size: 11)).foregroundStyle(.secondary)
+                    }
+                    // 歌词区
+                    LyricsView(lines: song.lyrics, progress: progress)
+                        .frame(height: 88)
+                }
+            } else {
+                VStack(spacing: 10) {
+                    Image(systemName: "play.circle").font(.system(size: 50)).foregroundStyle(.gray)
+                    Text("没有正在播放的歌曲").font(.subheadline).foregroundStyle(.secondary)
+                }
+            }
+        }
+    }
+}
+
+private struct LyricsView: View {
+    let lines: [LyricLine]
+    @ObservedObject var progress: PlaybackProgress
+
+    private var currentIndex: Int? {
+        LyricsParser.index(at: progress.currentTime, in: lines)
+    }
+
+    var body: some View {
+        Group {
+            if lines.isEmpty {
+                VStack(spacing: 6) {
+                    Image(systemName: "text.bubble").font(.system(size: 22)).foregroundStyle(.gray.opacity(0.6))
+                    Text("暂无歌词").font(.caption).foregroundStyle(.secondary)
+                    Text("把 .lrc 歌词文件和歌曲放在同一目录即可显示").font(.system(size: 9)).foregroundStyle(.secondary.opacity(0.7))
+                }
+            } else if let idx = currentIndex {
+                ScrollViewReader { proxy in
+                    ScrollView {
+                        LazyVStack(spacing: 10) {
+                            ForEach(Array(lines.enumerated()), id: \.element.id) { i, line in
+                                Text(line.text)
+                                    .font(.system(size: i == idx ? 15 : 12, weight: i == idx ? .semibold : .regular))
+                                    .foregroundStyle(i == idx ? .blue : .secondary.opacity(i < idx ? 0.5 : 0.85))
+                                    .frame(maxWidth: .infinity, alignment: .center)
+                                    .id(i)
+                            }
+                        }
+                        .padding(.vertical, 30)
+                    }
+                    .mask(
+                        LinearGradient(colors: [.clear, .black, .black, .clear],
+                                       startPoint: .top, endPoint: .bottom)
+                    )
+                    .onChange(of: idx) { newIdx in
+                        withAnimation(.easeInOut(duration: 0.25)) {
+                            proxy.scrollTo(newIdx, anchor: .center)
+                        }
+                    }
+                }
             }
         }
     }

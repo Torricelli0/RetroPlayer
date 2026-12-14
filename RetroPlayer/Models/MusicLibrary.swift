@@ -144,12 +144,15 @@ final class MusicLibrary: ObservableObject {
         var artist = ""
         var album = ""
         var artwork: UIImage?
+        var lyricsText: String?
 
         Task.detached {
             var metadata: [AVMetadataItem] = []
             do { metadata = try await asset.load(.commonMetadata) } catch { sem.signal(); return }
             for item in metadata {
                 let key = item.commonKey?.rawValue ?? ""
+                // 也识别歌词专用 identifier（©lyr）
+                let idKey = item.identifier.map { String(describing: $0) } ?? ""
                 let value: Any?
                 do { value = try await item.load(.value) } catch { continue }
                 switch key {
@@ -168,10 +171,21 @@ final class MusicLibrary: ObservableObject {
                 default:
                     break
                 }
+                // 内嵌歌词：common key "lyrics" 或 identifier 包含 lyr
+                if key == "lyrics" || idKey.contains("lyr"), let s = value as? String {
+                    lyricsText = s
+                }
             }
             sem.signal()
         }
         sem.wait()
+
+        // 若文件内没有歌词，尝试读取同目录同名 .lrc 文件
+        if lyricsText == nil {
+            let lrcURL = url.deletingPathExtension().appendingPathExtension("lrc")
+            lyricsText = try? String(contentsOf: lrcURL, encoding: .utf8)
+        }
+        let lyrics = LyricsParser.parse(lyricsText ?? "")
 
         let duration: TimeInterval = {
             let sem = DispatchSemaphore(value: 0)
@@ -196,7 +210,8 @@ final class MusicLibrary: ObservableObject {
             album: album,
             duration: duration,
             url: url,
-            artwork: artwork
+            artwork: artwork,
+            lyrics: lyrics
         )
     }
 }
