@@ -296,8 +296,9 @@ private struct NowPlayingView: View {
     var body: some View {
         Group {
             if let song {
-                HStack(spacing: 14) {
-                    // 大封面（图二那种单首大图观感）
+                // 上下布局：封面在上、歌名居中、歌词在下
+                VStack(spacing: 6) {
+                    // 封面
                     VStack {
                         if let art = song.artwork {
                             Image(uiImage: art)
@@ -308,33 +309,32 @@ private struct NowPlayingView: View {
                                 LinearGradient(colors: [Color(white: 0.6), Color(white: 0.42)],
                                                startPoint: .topLeading, endPoint: .bottomTrailing)
                                 Image(systemName: "music.note")
-                                    .font(.system(size: 40))
+                                    .font(.system(size: 34))
                                     .foregroundStyle(.white.opacity(0.85))
                             }
                         }
                     }
-                    .frame(width: 150, height: 150)
-                    .clipShape(RoundedRectangle(cornerRadius: 10))
-                    .shadow(color: .black.opacity(0.3), radius: 8, y: 4)
+                    .frame(width: 100, height: 100)
+                    .clipShape(RoundedRectangle(cornerRadius: 8))
+                    .shadow(color: .black.opacity(0.28), radius: 6, y: 3)
 
-                    // 右侧：歌名 + 歌词
-                    VStack(spacing: 6) {
-                        VStack(spacing: 2) {
-                            Text(song.displayTitle)
-                                .font(.system(size: 15, weight: .bold))
-                                .foregroundStyle(.black)
-                                .lineLimit(1)
-                            Text(song.displayArtist)
-                                .font(.system(size: 11))
-                                .foregroundStyle(.black.opacity(0.6))
-                                .lineLimit(1)
-                        }
-                        LyricsView(song: song, library: library, progress: progress)
-                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    // 歌名/歌手
+                    VStack(spacing: 1) {
+                        Text(song.displayTitle)
+                            .font(.system(size: 15, weight: .bold))
+                            .foregroundStyle(.black)
+                            .lineLimit(1)
+                        Text(song.displayArtist)
+                            .font(.system(size: 11))
+                            .foregroundStyle(.black.opacity(0.6))
+                            .lineLimit(1)
                     }
-                    .frame(maxWidth: .infinity)
+
+                    // 歌词（占满剩余高度）
+                    LyricsView(song: song, library: library, progress: progress)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
-                .padding(.horizontal, 4)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 VStack(spacing: 10) {
                     Image(systemName: "play.circle").font(.system(size: 50)).foregroundStyle(.black.opacity(0.3))
