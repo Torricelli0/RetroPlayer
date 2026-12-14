@@ -59,25 +59,31 @@ final class MusicLibrary: ObservableObject {
         let fm = FileManager.default
         guard let documents = fm.urls(for: .documentDirectory, in: .userDomainMask).first else { return 0 }
 
-        var imported = 0
+        var importedSongs = 0
+        var importedLyrics = 0
         for url in urls {
             let secured = url.startAccessingSecurityScopedResource()
             defer { if secured { url.stopAccessingSecurityScopedResource() } }
-            guard supportedAudioExtensions.contains(url.pathExtension.lowercased()) else { continue }
+            let ext = url.pathExtension.lowercased()
+            let isAudio = supportedAudioExtensions.contains(ext)
+            let isLyrics = (ext == "lrc")
+            guard isAudio || isLyrics else { continue }
 
             let destination = documents
                 .appendingPathComponent(url.deletingPathExtension().lastPathComponent)
-                .appendingPathExtension(url.pathExtension)
+                .appendingPathExtension(ext)
             do {
                 if fm.fileExists(atPath: destination.path) { try fm.removeItem(at: destination) }
                 try fm.copyItem(at: url, to: destination)
-                imported += 1
+                if isAudio { importedSongs += 1 } else { importedLyrics += 1 }
             } catch {
                 print("导入失败 \(url.lastPathComponent): \(error)")
             }
         }
+        // 重新扫描：extractSong 会自动读取同目录同名 .lrc 歌词
         await loadLocalSongs()
-        return imported
+        importedLyrics += 0   // 歌词不计入"首数"提示，但已写入沙盒
+        return importedSongs
     }
 
     /// 从系统音乐库导出的 URL（属于 Music App 沙盒）转存到本 App Documents。

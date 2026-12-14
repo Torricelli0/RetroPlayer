@@ -92,7 +92,14 @@ struct ContentView: View {
                 Task {
                     let count = await library.importSongs(from: urls)
                     selection = 0
-                    toast = count > 0 ? "已导入 \(count) 首歌曲" : "没有可导入的音频文件"
+                    let hasLrc = urls.contains { $0.pathExtension.lowercased() == "lrc" }
+                    if count > 0 {
+                        toast = hasLrc ? "已导入 \(count) 首歌曲和歌词" : "已导入 \(count) 首歌曲"
+                    } else if hasLrc {
+                        toast = "歌词已保存，请确认有同名歌曲"
+                    } else {
+                        toast = "没有可导入的音频文件"
+                    }
                 }
             }
         }
@@ -490,7 +497,8 @@ private struct MusicImporter: UIViewControllerRepresentable {
     func makeCoordinator() -> Coordinator { Coordinator(onLoad: onImport) }
 
     func makeUIViewController(context: Context) -> UIDocumentPickerViewController {
-        let types: [UTType] = [.audio, .mp3, .mpeg4Audio, .wav, .aiff]
+        // 同时允许音频和文本（.lrc 属于纯文本），用户可以一次勾选 mp3 + lrc
+        let types: [UTType] = [.audio, .mp3, .mpeg4Audio, .wav, .aiff, .plainText, .text]
         let picker = UIDocumentPickerViewController(forOpeningContentTypes: types, asCopy: true)
         picker.allowsMultipleSelection = true
         picker.delegate = context.coordinator
